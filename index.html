@@ -2709,7 +2709,7 @@ body.tracking-only .ps-track-v2.is-destination .ps-track-arrival-stars{display:n
 <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
 <div class="md:col-span-2"><label class="block text-xs font-black mb-1">Buscar producto / SKU</label><input type="search" x-model="filtroBusquedaSKU" placeholder="Ej. transportador, XL o código UPC" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-sm font-semibold text-slate-900 dark:text-white"></div>
 <div><label class="block text-xs font-black mb-1">Categoría</label><select x-model="filtroCategoriaSKU" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-sm font-semibold"><option value="">Todas las categorías</option><template x-for="cat in listaCategorias" :key="'sku-cat-'+cat"><option :value="cat" x-text="cat"></option></template></select></div>
-<div><label class="block text-xs font-black mb-1">Talla</label><select x-model="filtroTallaSKU" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-sm font-semibold"><option value="">Todas las tallas</option><template x-for="tal in listaTallas" :key="'sku-tal-'+tal"><option :value="tal" x-text="tal"></option></template></select></div>
+<div><label class="block text-xs font-black mb-1">Talla</label><select x-model="filtroTallaSKU" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-sm font-semibold"><option value="">Todas las tallas</option><template x-for="tal in listaTallasOrdenadasSKU" :key="'sku-tal-'+tal"><option :value="tal" x-text="tal"></option></template></select></div>
 </div>
 <div class="flex flex-wrap items-center justify-between gap-2">
 <div class="text-xs font-bold text-slate-600 dark:text-slate-300"><span x-text="productosSKUFiltrados.length"></span> resultados · <span x-text="productosSKUSeleccionados.length"></span> etiquetas seleccionadas</div>
@@ -3779,6 +3779,31 @@ Protege todos los datos almacenados en Firebase antes de actualizar el sistema. 
                         return !!item?.sku && (!estado || estado === 'disponible');
                     });
                 },
+                compararTallasSKU(a, b) {
+                    const normalizar = valor => String(valor || 'Única').trim().toUpperCase().replace(/\s+/g, '');
+                    const x = normalizar(a), y = normalizar(b);
+                    // Tallas numéricas: menor a mayor (1, 2, 3...).
+                    const nx = /^\d+(?:[.,]\d+)?$/.test(x) ? Number(x.replace(',', '.')) : null;
+                    const ny = /^\d+(?:[.,]\d+)?$/.test(y) ? Number(y.replace(',', '.')) : null;
+                    if (nx !== null && ny !== null) return nx - ny;
+                    if (nx !== null) return -1;
+                    if (ny !== null) return 1;
+                    // Tallas de ropa: XS, S, M, L, XL, XXL...; Única/otros al final.
+                    const orden = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
+                    const ix = orden.indexOf(x), iy = orden.indexOf(y);
+                    if (ix !== -1 || iy !== -1) {
+                        if (ix === -1) return 1;
+                        if (iy === -1) return -1;
+                        return ix - iy;
+                    }
+                    if (x === 'ÚNICA' || x === 'UNICA') return 1;
+                    if (y === 'ÚNICA' || y === 'UNICA') return -1;
+                    return x.localeCompare(y, 'es', {numeric:true, sensitivity:'base'});
+                },
+                get listaTallasOrdenadasSKU() {
+                    return [...(Array.isArray(this.listaTallas) ? this.listaTallas : [])]
+                        .sort((a, b) => this.compararTallasSKU(a, b));
+                },
                 get productosSKUFiltrados() {
                     const busqueda = String(this.filtroBusquedaSKU || '').trim().toLowerCase();
                     const categoria = String(this.filtroCategoriaSKU || '').trim().toLowerCase();
@@ -3788,7 +3813,9 @@ Protege todos los datos almacenados en Firebase antes de actualizar el sistema. 
                         if (talla && String(item.talla || 'Única').trim().toLowerCase() !== talla) return false;
                         if (!busqueda) return true;
                         return [item.nombre, item.detalle, item.sku, item.categoria, item.talla].some(valor => String(valor || '').toLowerCase().includes(busqueda));
-                    });
+                    }).sort((a, b) => this.compararTallasSKU(a.talla, b.talla) ||
+                        String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', {numeric:true, sensitivity:'base'}) ||
+                        String(a.sku || '').localeCompare(String(b.sku || ''), 'es', {numeric:true}));
                 },
                 get productosSKUSeleccionados() {
                     const ids = new Set((this.skuSeleccionados || []).map(String));
