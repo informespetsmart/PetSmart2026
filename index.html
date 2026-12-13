@@ -598,6 +598,24 @@ body.dark{background:#070d19!important}
 .catalogo-premium-card{background:#fff;border:1px solid #dce5ef;border-radius:22px;box-shadow:0 12px 35px rgba(21,61,100,.07)}
 .catalogo-premium-item{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
 .catalogo-premium-item:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(7,59,120,.10);border-color:#9fc4e9}
+/* CATÁLOGO · búsqueda siempre legible en tema claro y oscuro */
+.catalogo-premium-card .catalogo-search-input,
+.dark .catalogo-premium-card .catalogo-search-input {
+  color:#0f172a !important;
+  -webkit-text-fill-color:#0f172a !important;
+  caret-color:#1d4ed8 !important;
+  background:#f8fafc !important;
+  opacity:1 !important;
+}
+.catalogo-premium-card .catalogo-search-input::placeholder {
+  color:#64748b !important;
+  -webkit-text-fill-color:#64748b !important;
+  opacity:1 !important;
+}
+.catalogo-premium-card .catalogo-search-input:focus {
+  border-color:#2563eb !important;
+  box-shadow:0 0 0 3px rgba(37,99,235,.14) !important;
+}
 .catalogo-export-premium{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:linear-gradient(135deg,#f5f8fc,#eef4fa);color:#10243b;position:relative;overflow:hidden}
 .catalogo-export-premium .cat-export-top{background:linear-gradient(135deg,#073b78,#0a5aab);color:#fff;border-radius:26px;padding:30px 34px;position:relative;overflow:hidden;box-shadow:0 18px 45px rgba(7,59,120,.18)}
 .catalogo-export-premium .cat-export-top:after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-110px;top:-150px;border:38px solid rgba(255,255,255,.08)}
@@ -5965,13 +5983,39 @@ body.tracking-only .ps-track-v2.is-destination .ps-track-truck-art{
                 // CATÁLOGO AUTOMÁTICO
                 // =================================================
                 get productosCatalogoDisponibles() {
-                    const q=this.normalizarTextoCliente(this.catalogoFiltro);
-                    return this.productos.filter(p=>{ if(q && ![p.nombre,p.detalle,p.categoria,p.talla].some(v=>this.normalizarTextoCliente(v).includes(q))) return false; return true; });
+                    const q = this.normalizarTextoCliente(this.catalogoFiltro);
+                    return (this.productos || []).filter(p => {
+                        // El inventario registra cada unidad individualmente.
+                        // Solo se incluyen unidades disponibles; las vendidas o con
+                        // cualquier otro estado no deben entrar en el catálogo.
+                        const estado = String(p?.estado || 'disponible').trim().toLowerCase();
+                        if (estado !== 'disponible') return false;
+                        if (!q) return true;
+                        return [p.nombre, p.detalle, p.categoria, p.talla]
+                            .some(v => this.normalizarTextoCliente(v).includes(q));
+                    });
                 },
-                toggleCatalogoProducto(id){ const i=this.catalogoSeleccionados.indexOf(id); if(i>=0)this.catalogoSeleccionados.splice(i,1); else this.catalogoSeleccionados.push(id); },
-                seleccionarTodosCatalogo(){ this.catalogoSeleccionados=this.productosCatalogoDisponibles.map(p=>p.id); },
-                limpiarSeleccionCatalogo(){ this.catalogoSeleccionados=[]; },
-                get productosSeleccionadosCatalogo(){ const set=new Set(this.catalogoSeleccionados); return this.productos.filter(p=>set.has(p.id)); },
+                toggleCatalogoProducto(id) {
+                    const disponible = this.productosCatalogoDisponibles.some(p => p.id === id);
+                    if (!disponible) {
+                        this.catalogoSeleccionados = this.catalogoSeleccionados.filter(x => x !== id);
+                        return;
+                    }
+                    const i = this.catalogoSeleccionados.indexOf(id);
+                    if (i >= 0) this.catalogoSeleccionados.splice(i, 1);
+                    else this.catalogoSeleccionados.push(id);
+                },
+                seleccionarTodosCatalogo() {
+                    this.catalogoSeleccionados = this.productosCatalogoDisponibles.map(p => p.id);
+                },
+                limpiarSeleccionCatalogo() {
+                    this.catalogoSeleccionados = [];
+                },
+                get productosSeleccionadosCatalogo() {
+                    const disponibles = new Set(this.productosCatalogoDisponibles.map(p => p.id));
+                    const seleccionados = new Set(this.catalogoSeleccionados);
+                    return (this.productos || []).filter(p => disponibles.has(p.id) && seleccionados.has(p.id));
+                },
                 async exportarCatalogoJPEG(){ const source=document.getElementById('catalogoExportable'); if(!source||!this.productosSeleccionadosCatalogo.length){Swal.fire('Selecciona productos','Elige al menos un producto para el catálogo.','warning');return;} if(!window.html2canvas)return; try{Swal.fire({title:'Generando catálogo...',text:'Preparando imagen JPEG',allowOutsideClick:false,didOpen:()=>Swal.showLoading()}); await new Promise(r=>this.$nextTick(()=>setTimeout(r,150))); const canvas=await html2canvas(source,{scale:3,useCORS:true,allowTaint:false,backgroundColor:'#fff',logging:false,imageTimeout:15000,onclone:(doc)=>{const exportable=doc.getElementById('catalogoExportable');if(exportable){exportable.querySelectorAll('.cat-chip').forEach(chip=>{chip.style.position='relative';chip.style.zIndex='20';chip.style.marginTop='12px';chip.style.alignSelf='flex-start';chip.style.clear='both';});exportable.querySelectorAll('.cat-name,.cat-detail').forEach(el=>{el.style.position='relative';el.style.zIndex='21';});}}}); const a=document.createElement('a');a.download='PetSmart_Catalogo.jpeg';a.href=canvas.toDataURL('image/jpeg',0.96);a.click();Swal.close();this.notificarToast('success','Catálogo JPEG generado');}catch(e){Swal.close();Swal.fire('No se pudo generar',e.message||'Verifica que las imágenes permitan CORS.','warning');}},
                 async exportarCatalogoPDF(){ const source=document.getElementById('catalogoExportable'); if(!source||!this.productosSeleccionadosCatalogo.length){Swal.fire('Selecciona productos','Elige al menos un producto para el catálogo.','warning');return;} if(!window.html2canvas||!window.jspdf){Swal.fire('No disponible','No se pudo cargar el generador PDF.','warning');return;} try{Swal.fire({title:'Generando PDF...',text:'Preparando catálogo',allowOutsideClick:false,didOpen:()=>Swal.showLoading()});await new Promise(r=>this.$nextTick(()=>setTimeout(r,150)));const canvas=await html2canvas(source,{scale:2.5,useCORS:true,allowTaint:false,backgroundColor:'#fff',logging:false,imageTimeout:15000});const img=canvas.toDataURL('image/jpeg',0.96);const {jsPDF}=window.jspdf;const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});const pw=210,ph=297;const ratio=canvas.height/canvas.width;let ih=pw*ratio;let y=0;let remaining=ih;while(remaining>0){pdf.addImage(img,'JPEG',0,y,pw,ih);remaining-=ph;if(remaining>0){pdf.addPage();y-=ph;}}pdf.save('PetSmart_Catalogo.pdf');Swal.close();this.notificarToast('success','Catálogo PDF generado');}catch(e){Swal.close();Swal.fire('No se pudo generar PDF',e.message||'Error inesperado.','warning');}},
                 // =================================================
@@ -9414,7 +9458,7 @@ const coincideMes = this.periodoFinancieroCoincide(item.fechaVenta);
 <div class="p-5 md:p-7 grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-5">
 <div class="catalogo-premium-card p-4 md:p-5">
 <div class="flex items-center justify-between gap-3 mb-3"><div><div class="text-[10px] uppercase tracking-[0.18em] font-black text-blue-700">Productos</div><div class="font-black text-lg catalogo-select-title">Seleccionar artículos</div></div><span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black" x-text="productosSeleccionadosCatalogo.length + ' seleccionados'"></span></div>
-<div class="relative mb-3"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i><input x-model="catalogoFiltro" placeholder="Buscar producto..." class="w-full pl-9 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-200"></div>
+<div class="relative mb-3"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i><input x-model="catalogoFiltro" type="search" placeholder="Buscar producto..." autocomplete="off" class="catalogo-search-input w-full pl-9 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-200"></div>
 <div class="max-h-[600px] overflow-auto space-y-2 pr-1"><template x-for="p in productosCatalogoDisponibles" :key="'cat-select-'+p.id"><label class="catalogo-premium-item flex items-center gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer bg-white"><input type="checkbox" :checked="catalogoSeleccionados.includes(p.id)" @change="toggleCatalogoProducto(p.id)" class="w-4 h-4 accent-blue-700"><img :src="p.imagenUrl || ''" class="w-14 h-14 object-contain rounded-xl bg-slate-50 border border-slate-100"><span class="min-w-0"><span class="block font-black text-xs truncate" x-text="p.nombre"></span><span class="block text-[10px] text-slate-400 mt-1" x-text="[p.talla && 'Talla '+p.talla,p.sku && 'SKU '+p.sku].filter(Boolean).join(' · ')"></span></span></label></template></div>
 </div>
 <div class="catalogo-premium-card p-3 md:p-4 overflow-x-hidden overflow-y-auto">
